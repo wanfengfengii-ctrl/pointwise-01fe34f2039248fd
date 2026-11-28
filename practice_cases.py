@@ -139,7 +139,7 @@ def practice_case(teacher_db, desk_db):
         check_equal(retrieved, issued)
         check_equal(desk.post(route, request), issued)
     return {"pending_without_scope": pending, "pending_without_A1": waiting,
-            "pending_with_other_scopes": wrong_scope, "retrieved": retrieved}
+            "pending_with_other_scopes": wrong_scope, "issued": issued, "retrieved": retrieved}
 
 
 def main():
@@ -150,6 +150,21 @@ def main():
     with TemporaryDirectory(prefix="mural-practice-") as directory:
         root = Path(directory)
         result = run(root / "teacher.sqlite3", root / "desk.sqlite3")
+    if args.mode == "practice":
+        expected = {"pending_without_scope": "pending", "pending_without_A1": "pending",
+                    "pending_with_other_scopes": "pending", "issued_status": "issued",
+                    "plates": [["A1"], ["B1"]],
+                    "origins": [identity("A", "A1", LESSON), identity("B", "B1", LESSON)]}
+        actual = {
+            **{key: result[key]["status"] for key in
+               ("pending_without_scope", "pending_without_A1", "pending_with_other_scopes")},
+            "issued_status": result["issued"]["status"],
+            "plates": plate_originals(result["issued"]),
+            "origins": [entry["identity"] for entry in result["issued"]["origins"]],
+        }
+        check_equal(actual, expected)
+        check_equal(result["retrieved"], result["issued"])
+        check_public(result)
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))
 
 

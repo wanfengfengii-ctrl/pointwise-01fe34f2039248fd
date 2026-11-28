@@ -7,6 +7,9 @@ from lesson.contract import OriginalIdentity, canonical_json
 from lesson.layout import Layout
 
 
+AUDIENCES = ('public', 'teacher')
+
+
 @dataclass(frozen=True)
 class ConfirmedMark:
     identity: OriginalIdentity
@@ -14,6 +17,7 @@ class ConfirmedMark:
     stroke: Stroke
     reference: OriginalIdentity | None
     confirmation_id: str
+    audience: str = 'public'
 
     def payload(self) -> dict:
         return {
@@ -41,24 +45,42 @@ class MarkHistory:
                 stroke_json TEXT NOT NULL,
                 reference_json TEXT,
                 confirmation_id TEXT NOT NULL UNIQUE,
+                audience TEXT NOT NULL DEFAULT 'public' CHECK (audience IN ('public', 'teacher')),
                 PRIMARY KEY (lesson, desk, original),
                 UNIQUE (lesson, desk, sequence)
             )
         ''')
+        columns = {row[1] for row in connection.execute('PRAGMA table_info(confirmed_marks)')}
+        if 'audience' not in columns:
+            connection.execute(
+                "ALTER TABLE confirmed_marks ADD COLUMN audience TEXT NOT NULL DEFAULT 'public'"
+            )
 
     def find(self, identity: OriginalIdentity) -> ConfirmedMark | None:
         row = self.connection.execute('''
-            SELECT sequence, stroke_json, reference_json, confirmation_id
+            SELECT sequence, stroke_json, reference_json, confirmation_id, audience
             FROM confirmed_marks WHERE lesson = ? AND desk = ? AND original = ?
         ''', identity.key()).fetchone()
+        return self._load(identity, row)
+
+    def by_sequence(self, lesson: str, desk: str, sequence: int) -> ConfirmedMark | None:
+        row = self.connection.execute('''
+            SELECT original, stroke_json, reference_json, confirmation_id, audience
+            FROM confirmed_marks WHERE lesson = ? AND desk = ? AND sequence = ?
+        ''', (lesson, desk, sequence)).fetchone()
         if row is None:
             return None
-        sequence, stroke_json, reference_json, confirmation_id = row
+        return self._load(OriginalIdentity(lesson, desk, row[0]), (sequence, *row[1:]))
+
+    def _load(self, identity: OriginalIdentity, row) -> ConfirmedMark | None:
+        if row is None:
+            return None
+        sequence, stroke_json, reference_json, confirmation_id, audience = row
         reference = None
         if reference_json is not None:
             reference = OriginalIdentity.from_wire(json.loads(reference_json))
         stroke = normalize_stroke(json.loads(stroke_json), self.layout)
-        return ConfirmedMark(identity, sequence, stroke, reference, confirmation_id)
+        return ConfirmedMark(identity, sequence, stroke, reference, confirmation_id, audience)
 
     def next_sequence(self, lesson: str, desk: str) -> int:
         last, = self.connection.execute('''
@@ -72,9 +94,9 @@ class MarkHistory:
             reference_json = canonical_json(mark.reference.payload())
         self.connection.execute('''
             INSERT INTO confirmed_marks
-                (lesson, desk, original, sequence, stroke_json, reference_json, confirmation_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+                (lesson, desk, original, sequence, stroke_json, reference_json, confirmation_id, audience)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ''', (
             *mark.identity.key(), mark.sequence, canonical_json(mark.stroke.payload()),
-            reference_json, mark.confirmation_id,
+            reference_json, mark.confirmation_id, mark.audience,
         ))

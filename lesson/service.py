@@ -17,6 +17,12 @@ from intake.receive import receive_delivery
 from lesson.contract import BusinessError, canonical_json, invalid, write_transaction
 from lesson.opening import open_lesson
 from lesson.register import LessonRegistry
+from practice.deliveries import export_practice_delivery
+from practice.handouts import (
+    PracticeRequestStore, PracticeSnapshotStore, finalize_practice_handout, read_practice_handout,
+)
+from practice.ranges import PracticeRangeStore, export_practice_range, receive_practice_range
+from practice.receipts import PracticeReceiptLedger, receive_practice_delivery
 from reading.lookup import read_handout
 from reading.snapshot import SnapshotStore
 
@@ -26,8 +32,18 @@ POST_ROUTES = {
     '/marks': confirm_mark,
     '/receipts': receive_delivery,
     '/handouts': finalize_handout,
+    '/practice/range': export_practice_range,
+    '/practice/ranges': receive_practice_range,
+    '/practice/receipts': receive_practice_delivery,
+    '/practice/handouts': finalize_practice_handout,
 }
-GET_ROUTES = {'/marks': preview_mark, '/deliveries': export_delivery, '/handouts': read_handout}
+GET_ROUTES = {
+    '/marks': preview_mark,
+    '/deliveries': export_delivery,
+    '/handouts': read_handout,
+    '/practice/deliveries': export_practice_delivery,
+    '/practice/handouts': read_practice_handout,
+}
 MAX_BODY = 1024 * 1024
 
 
@@ -39,7 +55,10 @@ def connect_database(database) -> sqlite3.Connection:
 
 def initialize_database(database) -> None:
     with closing(connect_database(database)) as connection, write_transaction(connection):
-        for owner in (LessonRegistry, MarkHistory, ReceiptLedger, HandoutRequests, SnapshotStore):
+        for owner in (
+            LessonRegistry, MarkHistory, ReceiptLedger, HandoutRequests, SnapshotStore,
+            PracticeRangeStore, PracticeReceiptLedger, PracticeRequestStore, PracticeSnapshotStore,
+        ):
             owner.initialize(connection)
 
 
